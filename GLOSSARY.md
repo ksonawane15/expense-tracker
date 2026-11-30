@@ -123,3 +123,11 @@ _Avoid_: Export (that is the JSON backup), report, download
 **Import**:
 Loading an export file, which replaces all current data; a file with any invalid content is rejected and nothing changes.
 _Avoid_: Restore, merge, sync
+
+**Device setting**:
+Something remembered by one device only, such as when it last exported or which prompts were dismissed. It is not data: it is never in an export, and importing doesn't replace it.
+_Avoid_: Preference, config
+
+**Export reminder**:
+A dismissable banner shown when changes made since the last export or import have gone more than 14 days without an export, or 7 days when the browser refused to keep the data.
+_Avoid_: Backup reminder, nag

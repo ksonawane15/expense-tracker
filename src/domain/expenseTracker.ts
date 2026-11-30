@@ -1,16 +1,19 @@
 import { addMonths, isCalendarDate, monthOf, toCalendarDate } from './calendarDate.ts'
 import { parseAmount } from './money.ts'
 import { NewerVersionError, type Repository, type StoredRecords } from './repository.ts'
-import { readTrackerData, readTrackerJson } from './schema.ts'
+import { isTimestamp, readTrackerData, readTrackerJson } from './schema.ts'
 import {
   categoryNameKey,
   defaultData,
   isLive,
+  isUntouchedDefault,
   OTHER_CATEGORY_ID,
   RECORD_KINDS,
   SCHEMA_VERSION,
   type Category,
+  type DeviceSettings,
   type Expense,
+  type IPhonePrompt,
   type RecordsByKind,
   type SyncFields,
   type TrackerData,
@@ -23,7 +26,23 @@ export interface ExpenseTrackerOptions {
   v1Source?: V1DataSource
   /** Source of "now"; today and future checks use its local calendar date, and record times use it. */
   clock?: () => Date
+  /** The browser's `navigator.storage`, asked to keep the data; omit where it isn't available. */
+  storageManager?: Pick<StorageManager, 'persist'>
 }
+
+/** Where the app is running, for the iPhone prompts. */
+export interface Platform {
+  /** An iPhone (or iPad), where an installed app's storage is separate from Safari's. */
+  iPhone: boolean
+  /** Running as the installed app rather than in a browser tab. */
+  installed: boolean
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+/** How long changes may go without an export before the reminder shows. */
+const REMINDER_DAYS = 14
+/** The same, when the browser refused to keep the data, so it may clear it under storage pressure. */
+const REMINDER_DAYS_NOT_PERSISTED = 7
 
 /** What the user typed when adding an expense; `amount` is rupees as text. */
 export interface ExpenseInput {
@@ -83,7 +102,7 @@ export interface StoredDataProblem {
  * that, every query is synchronous over the records in memory, and each change
  * is written through to the repository; a change whose save fails is undone.
  */
-export async function openExpenseTracker({ repository, v1Source, clock = () => new Date() }: ExpenseTrackerOptions) {
+export async function openExpenseTracker({ repository, v1Source, clock = () => new Date(), storageManager }: ExpenseTrackerOptions) {
   const today = () => toCalendarDate(clock())
 
   /** The latest record time issued or loaded; see `stamp`. */
@@ -216,6 +235,58 @@ export async function openExpenseTracker({ repository, v1Source, clock = () => n
 
   await open()
 
+  /** This device's settings: never part of the data, so not exported, imported or undone with a change. */
+  let settings: DeviceSettings = {}
+  try {
+    settings = readDeviceSettings(await repository.loadSettings())
+  } catch {
+    // Unreadable settings only cost a reminder or prompt shown again; the data is unaffected.
+  }
+  /**
+   * When everything stored was last in an export file: the later of the last
+   * export and the last import. Changes after it are unexported.
+   */
+  function backedUpAt(): string | undefined {
+    const { lastExportedAt: exported, lastImportedAt: imported } = settings
+    return exported === undefined || (imported !== undefined && imported > exported) ? imported : exported
+  }
+  // It is a time like any record's, so changes after it are always stamped later.
+  const backedUp = backedUpAt()
+  if (backedUp && backedUp > latestTime) latestTime = backedUp
+
+  /** Saves of the settings, one after another so the last change wins. */
+  let settingsWrites: Promise<void> = Promise.resolve()
+
+  /**
+   * Changes the settings in memory at once and saves them in the background.
+   * A failed save is ignored: losing a setting only means a reminder or
+   * prompt shows again, and it must not undo what the user just did.
+   */
+  function updateSettings(change: DeviceSettings): Promise<void> {
+    settings = { ...settings, ...change }
+    if (newerVersion || problem) return settingsWrites
+    const snapshot = settings
+    settingsWrites = settingsWrites.then(() =>
+      repository.saveSettings(snapshot).catch((error: unknown) => {
+        if (error instanceof NewerVersionError) newerVersion = true
+      }),
+    )
+    return settingsWrites
+  }
+
+  /** Every record that is the user's own data: everything except default categories left as first run seeded them. */
+  function userRecords(): SyncFields[] {
+    return [...data.categories.filter((c) => !isUntouchedDefault(c)), ...data.expenses]
+  }
+
+  /** Remembers that this device has held the user's data, which ends the iPhone import prompt for good. */
+  function noteUserData(): Promise<void> {
+    if (settings.hadData || userRecords().length === 0) return Promise.resolve()
+    return updateSettings({ hadData: true })
+  }
+
+  if (!problem && !newerVersion) await noteUserData()
+
   function liveCategories(): Category[] {
     return data.categories.filter(isLive)
   }
@@ -322,6 +393,7 @@ export async function openExpenseTracker({ repository, v1Source, clock = () => n
         }
         return fail('save', SAVE_FAILED)
       }
+      await noteUserData()
       return { ok: true, value: changed.value.value }
     }
     const result = queue.then(run)
@@ -546,8 +618,8 @@ export async function openExpenseTracker({ repository, v1Source, clock = () => n
      * invalid content is rejected with the reason, and current data is left
      * untouched. Returns how many live categories and expenses were imported.
      */
-    importFromJson(json: string): Promise<Result<{ categories: number; expenses: number }>> {
-      return commit(
+    async importFromJson(json: string): Promise<Result<{ categories: number; expenses: number }>> {
+      const result = await commit(
         () => {
           const read = readTrackerJson(json, { today: today(), now: clock() })
           if (!read.ok) return fail('import', read.message)
@@ -560,8 +632,95 @@ export async function openExpenseTracker({ repository, v1Source, clock = () => n
         },
         { replace: true },
       )
+      // What was imported is already in an export file, so it isn't counted as unexported.
+      if (result.ok) await updateSettings({ lastImportedAt: stamp() })
+      return result
+    },
+
+    /**
+     * Asks the browser to keep the data even under storage pressure, on every
+     * start until it agrees, and remembers its answer: when it refuses, the
+     * export reminder comes sooner.
+     */
+    async requestPersistentStorage(): Promise<void> {
+      if (!storageManager || settings.persistence === 'granted') return
+      let granted = false
+      try {
+        granted = await storageManager.persist()
+      } catch {
+        // A browser that won't say has not agreed.
+      }
+      await updateSettings({ persistence: granted ? 'granted' : 'denied' })
+    },
+
+    /**
+     * True when the user's data has changes that aren't in an export file
+     * (made since the last export or import), and the last export or import
+     * (or, before either, the oldest of those changes) was more than 14 days
+     * ago, or 7 when the browser refused to keep the data. A dismissal hides
+     * it for the same length of time.
+     */
+    exportReminderDue(): boolean {
+      const backedUp = backedUpAt()
+      const unexported = userRecords().filter((r) => backedUp === undefined || r.updatedAt > backedUp)
+      if (unexported.length === 0) return false
+      const since = backedUp ?? unexported.map((r) => r.updatedAt).reduce((a, b) => (a < b ? a : b))
+      const period = (settings.persistence === 'denied' ? REMINDER_DAYS_NOT_PERSISTED : REMINDER_DAYS) * DAY_MS
+      const now = clock().getTime()
+      const longerAgo = (time: string | undefined) => time === undefined || now - Date.parse(time) > period
+      return longerAgo(since) && longerAgo(settings.exportReminderDismissedAt)
+    },
+
+    /** Notes that the user has just exported: everything as it is now is backed up. Call after the download starts. */
+    recordExport(): Promise<void> {
+      return updateSettings({ lastExportedAt: stamp() })
+    },
+
+    /** Hides the export reminder for another reminder period. */
+    dismissExportReminder(): Promise<void> {
+      return updateSettings({ exportReminderDismissedAt: clock().toISOString() })
+    },
+
+    /**
+     * Which iPhone prompt to show, if any. An installed iPhone app has its own
+     * storage, separate from Safari's, so a Safari tab with data is asked to
+     * install the app and move the data across, and an installed app that has
+     * never held data is offered an import.
+     */
+    iPhonePrompt({ iPhone, installed }: Platform): IPhonePrompt | null {
+      if (!iPhone) return null
+      const prompt: IPhonePrompt = installed ? 'import' : 'install'
+      if (settings.dismissedIPhonePrompts?.includes(prompt)) return null
+      const hasData = userRecords().length > 0
+      if (installed) return hasData || settings.hadData ? null : 'import'
+      return hasData ? 'install' : null
+    },
+
+    /** Hides an iPhone prompt for good. */
+    dismissIPhonePrompt(prompt: IPhonePrompt): Promise<void> {
+      const dismissed = settings.dismissedIPhonePrompts ?? []
+      if (dismissed.includes(prompt)) return Promise.resolve()
+      return updateSettings({ dismissedIPhonePrompts: [...dismissed, prompt] })
     },
   }
+}
+
+/** Device settings as stored, keeping only the values that make sense; anything else is as if never set. */
+function readDeviceSettings(stored: unknown): DeviceSettings {
+  if (typeof stored !== 'object' || stored === null) return {}
+  const raw = stored as Record<keyof DeviceSettings, unknown>
+  const settings: DeviceSettings = {}
+  if (raw.persistence === 'granted' || raw.persistence === 'denied') settings.persistence = raw.persistence
+  if (isTimestamp(raw.lastExportedAt)) settings.lastExportedAt = raw.lastExportedAt
+  if (isTimestamp(raw.lastImportedAt)) settings.lastImportedAt = raw.lastImportedAt
+  if (isTimestamp(raw.exportReminderDismissedAt)) settings.exportReminderDismissedAt = raw.exportReminderDismissedAt
+  if (raw.hadData === true) settings.hadData = true
+  if (Array.isArray(raw.dismissedIPhonePrompts)) {
+    settings.dismissedIPhonePrompts = raw.dismissedIPhonePrompts.filter(
+      (p): p is IPhonePrompt => p === 'install' || p === 'import',
+    )
+  }
+  return settings
 }
 
 export type ExpenseTracker = Awaited<ReturnType<typeof openExpenseTracker>>

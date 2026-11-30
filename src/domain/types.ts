@@ -67,19 +67,48 @@ export function byCreation(a: SyncFields, b: SyncFields): number {
 /** The fallback category's fixed id. It can never be deleted. */
 export const OTHER_CATEGORY_ID = 'other'
 
+const DEFAULT_CATEGORY_NAMES = ['Food', 'Transport', 'Rent', 'Bills', 'Shopping', 'Health', 'Entertainment']
+const DEFAULT_CATEGORY_IDS = new Set([...DEFAULT_CATEGORY_NAMES.map((name) => name.toLowerCase()), OTHER_CATEGORY_ID])
+
+/** True for a default category exactly as first run seeded it: not the user's data, so nothing to back up. */
+export function isUntouchedDefault(category: Category): boolean {
+  return DEFAULT_CATEGORY_IDS.has(category.id) && category.updatedAt === category.createdAt && isLive(category)
+}
+
 /**
  * The default categories and no expenses. `stamp` gives each new record's
  * time; it must increase on every call, so the categories keep this order.
  */
 export function defaultData(stamp: () => string): TrackerData {
-  const names = ['Food', 'Transport', 'Rent', 'Bills', 'Shopping', 'Health', 'Entertainment']
   const category = (id: string, name: string): Category => {
     const time = stamp()
     return { id, name, createdAt: time, updatedAt: time }
   }
   return {
     schemaVersion: SCHEMA_VERSION,
-    categories: [...names.map((name) => category(name.toLowerCase(), name)), category(OTHER_CATEGORY_ID, 'Other')],
+    categories: [...DEFAULT_CATEGORY_NAMES.map((name) => category(name.toLowerCase(), name)), category(OTHER_CATEGORY_ID, 'Other')],
     expenses: [],
   }
 }
+
+/**
+ * Settings that belong to this device only: kept in the `meta` store, never
+ * part of the data, never exported, and left alone by importing.
+ */
+export interface DeviceSettings {
+  /** Whether the browser agreed to keep the data (`navigator.storage.persist()`); unset until it has been asked. */
+  persistence?: 'granted' | 'denied'
+  /** When the data was last exported from this device. */
+  lastExportedAt?: string
+  /** When data was last imported on this device: what it brought in is already in an export file. */
+  lastImportedAt?: string
+  /** When the export reminder was last dismissed. */
+  exportReminderDismissedAt?: string
+  /** Set once this device has held the user's data, so the iPhone import prompt never comes back. */
+  hadData?: boolean
+  /** The iPhone prompts the user has dismissed. */
+  dismissedIPhonePrompts?: IPhonePrompt[]
+}
+
+/** `install`: a Safari tab with data, asked to install the app and move the data. `import`: an empty installed app. */
+export type IPhonePrompt = 'install' | 'import'

@@ -10,11 +10,14 @@ const DB_NAME = 'expense-tracker'
 const DB_VERSION = 1
 const META_STORE = 'meta'
 const SCHEMA_VERSION_KEY = 'schemaVersion'
+/** This device's settings, which are not data: never exported, and kept when the data is replaced. */
+const SETTINGS_KEY = 'deviceSettings'
 const ALL_STORES = [META_STORE, ...RECORD_KINDS]
 
 /**
  * The repository over IndexedDB (ADR-0003): one object store per kind of
- * record, keyed by `id`, plus a `meta` store holding the schema version. Each
+ * record, keyed by `id`, plus a `meta` store holding the schema version and
+ * this device's settings. Each
  * write is one transaction, so it lands in full or not at all.
  */
 export function createIndexedDbRepository(factory: IDBFactory = globalThis.indexedDB): Repository {
@@ -102,7 +105,8 @@ export function createIndexedDbRepository(factory: IDBFactory = globalThis.index
   }
 
   function writeEverything(tx: IDBTransaction, data: TrackerData) {
-    for (const name of ALL_STORES) tx.objectStore(name).clear()
+    // The meta store also holds device settings, which aren't data, so only the record stores are cleared.
+    for (const kind of RECORD_KINDS) tx.objectStore(kind).clear()
     tx.objectStore(META_STORE).put(data.schemaVersion, SCHEMA_VERSION_KEY)
     putAll(tx, data)
   }
@@ -138,6 +142,17 @@ export function createIndexedDbRepository(factory: IDBFactory = globalThis.index
       return transaction('readwrite', async (tx) => {
         await refuseIfNewer(tx)
         writeEverything(tx, data)
+      })
+    },
+
+    loadSettings() {
+      return transaction('readonly', (tx) => request(tx.objectStore(META_STORE).get(SETTINGS_KEY)))
+    },
+
+    saveSettings(settings) {
+      return transaction('readwrite', async (tx) => {
+        await refuseIfNewer(tx)
+        tx.objectStore(META_STORE).put(settings, SETTINGS_KEY)
       })
     },
   }

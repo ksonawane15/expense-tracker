@@ -1,4 +1,4 @@
-import type { RecordKind, RecordsByKind, TrackerData } from './types.ts'
+import type { DeviceSettings, RecordKind, RecordsByKind, TrackerData } from './types.ts'
 
 /**
  * Stored records exactly as found, unchecked: they may be corrupt, or from an
@@ -36,6 +36,10 @@ export interface Repository {
   create(data: TrackerData): Promise<boolean>
   /** Adds or replaces the given records by `id`, leaving every other record as it is. */
   put(records: Partial<RecordsByKind>): Promise<void>
-  /** Replaces everything stored with `data`. */
+  /** Replaces all stored data with `data`. Device settings are not data, so they are kept. */
   replaceAll(data: TrackerData): Promise<void>
+  /** This device's settings exactly as stored, unchecked; `undefined` when none have been stored. */
+  loadSettings(): Promise<unknown>
+  /** Replaces this device's settings. They are kept apart from the data: no other write touches them. */
+  saveSettings(settings: DeviceSettings): Promise<void>
 }

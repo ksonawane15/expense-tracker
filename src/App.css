@@ -316,6 +316,7 @@
 
 .data-controls button,
 .save-failed button,
+.notice button,
 .update-prompt button {
   font: inherit;
   font-weight: 600;
@@ -368,4 +369,18 @@
 
 .update-prompt p {
   margin: 0;
+}
+
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--text-h);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 8px;
+}
+
+.notice p {
+  margin: 0 0 0.5rem;
 }

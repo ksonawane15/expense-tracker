@@ -13,10 +13,15 @@ export interface MemoryRepository extends Repository {
   seed(stored: StoredRecords): void
   /** Sets the stored schema version and nothing else, as a newer app version open in another window would. */
   setStoredSchemaVersion(version: number): void
+  /** The device settings as stored, unchecked. */
+  storedSettings(): unknown
+  /** Replaces the stored device settings without any checks. */
+  seedSettings(settings: unknown): void
 }
 
 export function createMemoryRepository(): MemoryRepository {
   let schemaVersion: unknown = undefined
+  let settings: unknown = undefined
   const stores = new Map(RECORD_KINDS.map((kind) => [kind, new Map<string, unknown>()]))
 
   function write(work: () => void): Promise<void> {
@@ -55,6 +60,22 @@ export function createMemoryRepository(): MemoryRepository {
 
     setStoredSchemaVersion(version) {
       schemaVersion = version
+    },
+
+    storedSettings() {
+      return structuredClone(settings)
+    },
+
+    seedSettings(stored) {
+      settings = structuredClone(stored)
+    },
+
+    async loadSettings() {
+      return structuredClone(settings)
+    },
+
+    saveSettings(next) {
+      return write(() => (settings = structuredClone(next)))
     },
 
     async load() {

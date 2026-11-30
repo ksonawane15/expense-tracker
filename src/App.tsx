@@ -3,7 +3,8 @@ import './App.css'
 import { formatExpenseDate, formatMonth } from './domain/calendarDate.ts'
 import type { ExpenseTracker, Result, StoredDataProblem, ValidationError } from './domain/expenseTracker.ts'
 import { formatAmount, toAmountText } from './domain/money.ts'
-import { OTHER_CATEGORY_ID, type Category, type Expense } from './domain/types.ts'
+import { OTHER_CATEGORY_ID, type Category, type Expense, type IPhonePrompt } from './domain/types.ts'
+import { detectPlatform } from './platform.ts'
 import { reloadToNewestVersion } from './reloadToNewestVersion.ts'
 import { UpdatePrompt } from './UpdatePrompt.tsx'
 
@@ -138,7 +139,7 @@ function ExpenseTrackerScreen(props: ExpenseTrackerScreenProps) {
         <div className="save-failed" role="alert">
           <p>A change couldn’t be saved, so it has been undone. Export your data now to keep a copy of everything saved so far.</p>
           <div className="data-actions">
-            <button type="button" onClick={() => downloadExport(props.tracker)}>
+            <button type="button" onClick={() => void downloadExport(props.tracker).then(props.refresh)}>
               Export now
             </button>
             <button type="button" className="secondary" onClick={() => setSaveFailed(false)}>
@@ -190,6 +191,7 @@ function MonthScreen({ tracker, refresh }: ExpenseTrackerScreenProps) {
 
   return (
     <main className="app">
+      <DataSafetyNotices tracker={tracker} refresh={refresh} onImport={() => importInput.current?.click()} />
       <header>
         <h1>Expenses</h1>
         <nav className="month-switcher" aria-label="Month">
@@ -274,7 +276,7 @@ function MonthScreen({ tracker, refresh }: ExpenseTrackerScreenProps) {
         <h2 id="data-heading">Your data</h2>
         <p>Your data is saved only in this browser. Export it to a file to keep a backup.</p>
         <div className="data-actions">
-          <button type="button" onClick={() => downloadExport(tracker)}>
+          <button type="button" onClick={() => void downloadExport(tracker).then(refresh)}>
             Export
           </button>
           <button type="button" onClick={() => importInput.current?.click()}>
@@ -423,9 +425,77 @@ function CategoryManager({ tracker, onChanged }: CategoryManagerProps) {
   )
 }
 
-/** Saves the tracker's export as a JSON file; the tracker decides its content and name. */
-function downloadExport(tracker: ExpenseTracker) {
+/** Saves the tracker's export as a JSON file, which the tracker names, and notes the export for the reminder. */
+function downloadExport(tracker: ExpenseTracker): Promise<void> {
   downloadFile(tracker.exportToJson(), tracker.exportFileName(), 'application/json')
+  return tracker.recordExport()
+}
+
+interface DataSafetyNoticesProps {
+  tracker: ExpenseTracker
+  refresh: () => void
+  onImport: () => void
+}
+
+/**
+ * Nudges that help the user keep their data, since this device's storage is
+ * the only copy: the export reminder, and on iPhone, moving data between
+ * Safari and the installed app, whose storage is separate.
+ */
+function DataSafetyNotices({ tracker, refresh, onImport }: DataSafetyNoticesProps) {
+  const [platform] = useState(detectPlatform)
+  const iPhonePrompt = tracker.iPhonePrompt(platform)
+  const dismissIPhonePrompt = (prompt: IPhonePrompt) => void tracker.dismissIPhonePrompt(prompt).then(refresh)
+
+  return (
+    <>
+      {tracker.exportReminderDue() && (
+        <div className="notice" role="status">
+          <p>
+            You have changes that haven’t been exported for a while. Your data is saved only on this device, so export
+            it to keep a backup.
+          </p>
+          <div className="data-actions">
+            <button type="button" onClick={() => void downloadExport(tracker).then(refresh)}>
+              Export
+            </button>
+            <button type="button" className="secondary" onClick={() => void tracker.dismissExportReminder().then(refresh)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+      {iPhonePrompt === 'install' && (
+        <div className="notice" role="status">
+          <p>
+            Install the app to keep your data safer: tap Share, then Add to Home Screen. The installed app keeps its
+            own data, separate from Safari, so export here, then import the file there.
+          </p>
+          <div className="data-actions">
+            <button type="button" onClick={() => void downloadExport(tracker).then(refresh)}>
+              Export
+            </button>
+            <button type="button" className="secondary" onClick={() => dismissIPhonePrompt('install')}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+      {iPhonePrompt === 'import' && (
+        <div className="notice" role="status">
+          <p>Coming from the browser? Import your export file to bring your data across.</p>
+          <div className="data-actions">
+            <button type="button" onClick={onImport}>
+              Import
+            </button>
+            <button type="button" className="secondary" onClick={() => dismissIPhonePrompt('import')}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  )
 }
 
 function downloadFile(text: string, fileName: string, type: string) {
