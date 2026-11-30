@@ -65,9 +65,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.monthly-total {
-  margin-top: 8px;
-  font-size: 40px;
+.month-summary .monthly-total {
   font-weight: 600;
   color: var(--text-h);
   font-variant-numeric: tabular-nums;
@@ -306,14 +304,6 @@
   gap: 8px;
 }
 
-.import-status {
-  margin-top: 8px;
-}
-
-.data-controls .import-status.error {
-  color: var(--danger);
-}
-
 .data-controls button,
 .save-failed button,
 .notice button,
@@ -383,4 +373,334 @@
 
 .notice p {
   margin: 0 0 0.5rem;
+}
+
+/* ---------- Month view: one column on phones, three on wide screens ---------- */
+
+.month-view {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.month-view h1 {
+  font-size: 24px;
+  margin: 0;
+}
+
+.month-view h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+
+.month-notices:empty {
+  display: none;
+}
+
+.month-notices .notice:last-child {
+  margin-bottom: 0;
+}
+
+.month-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'title settings'
+    'switcher switcher'
+    'summary summary';
+  align-items: center;
+  gap: 8px;
+}
+
+.month-header h1 {
+  grid-area: title;
+}
+
+.month-header .month-switcher {
+  grid-area: switcher;
+}
+
+.month-summary {
+  grid-area: summary;
+  display: flex;
+  gap: 32px;
+  margin: 0;
+}
+
+.month-summary dt {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.month-summary dd {
+  margin: 0;
+}
+
+.month-summary .monthly-total {
+  font-size: 36px;
+}
+
+.settings-button {
+  grid-area: settings;
+  display: inline-flex;
+  padding: 8px;
+  color: var(--text-h);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.settings-button:hover,
+.month-switcher button:hover {
+  border-color: var(--accent);
+}
+
+.month-center,
+.month-left,
+.month-right {
+  min-width: 0;
+}
+
+.key-hints {
+  display: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+kbd {
+  font-family: var(--sans);
+  font-size: 0.8em;
+  padding: 0 0.35em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs button {
+  font: inherit;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  color: var(--text-h);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+/* Shortcut hints only mean something with a keyboard. */
+.tabs kbd {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .month-view {
+    max-width: 1440px;
+    padding: 20px 28px 32px;
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr) 320px;
+    grid-template-areas:
+      'notices notices notices'
+      'head head head'
+      'left center right'
+      'keys keys keys';
+    gap: 20px 28px;
+    align-items: start;
+  }
+
+  .month-notices {
+    grid-area: notices;
+  }
+
+  .month-header {
+    grid-area: head;
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas: 'title switcher summary settings';
+    gap: 32px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .month-summary {
+    justify-content: flex-end;
+  }
+
+  .month-summary .monthly-total {
+    font-size: 26px;
+  }
+
+  .month-left {
+    grid-area: left;
+  }
+
+  .month-center {
+    grid-area: center;
+  }
+
+  .month-right {
+    grid-area: right;
+  }
+
+  .key-hints {
+    display: block;
+    grid-area: keys;
+  }
+
+  .tabs kbd {
+    display: inline;
+  }
+}
+
+/* ---------- The add row ---------- */
+
+.add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.add-description,
+.add-error,
+.add-submit {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1024px) {
+  .add-row {
+    /* amount · description · category · (payment method, slice 4) · date · Add */
+    grid-template-columns: 7em minmax(8em, 1fr) 9em 10em auto;
+    align-items: start;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .add-description,
+  .add-submit {
+    grid-column: auto;
+  }
+
+  .add-submit {
+    align-self: end;
+  }
+}
+
+.add-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.add-field input {
+  font: inherit;
+  font-size: 16px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 8px;
+  min-width: 0;
+}
+
+.add-field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.category-match {
+  min-height: 1.3em;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.category-match.none {
+  color: var(--danger);
+}
+
+.add-error {
+  margin: 0;
+  font-size: 14px;
+  color: var(--danger);
+}
+
+.add-submit,
+.add-open {
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 18px;
+  cursor: pointer;
+}
+
+.add-open {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.add-close {
+  font: inherit;
+  color: var(--text-h);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  margin: -4px 0 12px;
+  cursor: pointer;
+}
+
+/* ---------- Settings ---------- */
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-header h1:focus {
+  outline: none;
+}
+
+.back-button {
+  font: inherit;
+  color: var(--text-h);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.import-status {
+  max-width: 640px;
+  margin: 1rem auto 0;
+}
+
+.import-status.failed {
+  border-color: var(--danger);
 }
