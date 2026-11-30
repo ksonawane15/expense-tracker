@@ -115,6 +115,27 @@ describe('IndexedDB repository', () => {
     expect(await createIndexedDbRepository(factory).load()).toEqual(sampleData())
   })
 
+  it('keeps device settings apart from the data: a full replacement leaves them alone', async () => {
+    const factory = new IDBFactory()
+    const repository = createIndexedDbRepository(factory)
+    expect(await repository.loadSettings()).toBeUndefined()
+    await repository.create(sampleData())
+    const settings = { lastExportedAt: at(7), persistence: 'denied' as const }
+
+    await repository.saveSettings(settings)
+    await repository.replaceAll({ ...sampleData(), expenses: [] })
+
+    expect(await createIndexedDbRepository(factory).loadSettings()).toEqual(settings)
+    expect((await createIndexedDbRepository(factory).load())?.expenses).toEqual([])
+  })
+
+  it('finds nothing stored when only device settings have been saved', async () => {
+    const factory = new IDBFactory()
+    await createIndexedDbRepository(factory).saveSettings({ hadData: true })
+
+    expect(await createIndexedDbRepository(factory).load()).toBeNull()
+  })
+
   it('stores nothing on first run when the data fails part-way', async () => {
     const factory = new IDBFactory()
 
@@ -173,6 +194,19 @@ describe('the expense tracker over IndexedDB', () => {
     const stored = await createIndexedDbRepository(factory).load()
     expect(stored?.expenses).toEqual([])
     expect(tracker.exportToJson()).toBe(before)
+  })
+
+  it('remembers the last export across a reload', async () => {
+    const factory = new IDBFactory()
+    let now = new Date(2026, 10, 1, 10, 0)
+    const tracker = await openExpenseTracker({ repository: createIndexedDbRepository(factory), clock: () => now })
+    await tracker.addExpense({ amount: '1', description: 'Chai', expenseDate: '2026-11-01', categoryId: 'food' })
+    await tracker.recordExport()
+    now = new Date(2026, 11, 1, 10, 0)
+
+    const reloaded = await openExpenseTracker({ repository: createIndexedDbRepository(factory), clock: () => now })
+
+    expect(reloaded.exportReminderDue()).toBe(false)
   })
 
   it('opens asking to reload when a newer version has already upgraded the database', async () => {

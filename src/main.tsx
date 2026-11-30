@@ -10,7 +10,11 @@ import { createV1LocalStorageSource } from './domain/v1LocalStorage.ts'
 const tracker = openExpenseTracker({
   repository: createIndexedDbRepository(),
   v1Source: createV1LocalStorageSource(),
+  // Missing outside secure contexts.
+  storageManager: navigator.storage,
 })
+// In the background: some browsers ask the user, and opening must not wait for that.
+void tracker.then((t) => t.requestPersistentStorage())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

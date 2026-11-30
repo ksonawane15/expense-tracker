@@ -207,7 +207,8 @@ function withSyncFields<T extends { id: string }>(record: T, times: Times): T & 
 
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
-function isTimestamp(value: unknown): value is string {
+/** True for a UTC ISO 8601 time exactly as `Date.toISOString` writes it. */
+export function isTimestamp(value: unknown): value is string {
   if (typeof value !== 'string' || !TIMESTAMP_PATTERN.test(value)) return false
   const date = new Date(value)
   return !Number.isNaN(date.getTime()) && date.toISOString() === value
